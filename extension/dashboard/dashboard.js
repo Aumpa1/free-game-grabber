@@ -6,6 +6,8 @@ const send = (msg) => browser.runtime.sendMessage(msg);
 
 const STORE_NAME = { epic: 'Epic', steam: 'Steam', gog: 'GOG', itch: 'itch.io', indiegala: 'IndieGala', other: 'ร้านอื่น' };
 const CLAIMABLE = new Set(['epic', 'steam', 'gog', 'itch', 'indiegala']);
+// DLC ที่ต้องผ่านตะกร้า/ชำระเงิน (฿0) → ไม่กดให้อัตโนมัติ ให้ผู้ใช้กดเองที่หน้าร้าน
+const canClaim = (g) => CLAIMABLE.has(g.store) && !g.manual;
 const DONE = new Set(['claimed', 'owned']);
 const STATUS_TEXT = {
   claimed: 'รับแล้ว', owned: 'มีในคลังอยู่แล้ว', claiming: 'กำลังรับ…', 'needs-user': 'ต้องให้คุณช่วย',
@@ -126,7 +128,7 @@ function renderHeader() {
   $('sLeft').textContent = notDone.length;
   $('sGot').textContent = S.history.filter((h) => h.status === 'claimed').length;
   $('sSaved').textContent = savingsText(S.history);
-  $('claimAll').disabled = !notDone.some((g) => CLAIMABLE.has(g.store));
+  $('claimAll').disabled = !notDone.some((g) => canClaim(g));
 }
 
 function renderLogins() {
@@ -135,18 +137,66 @@ function renderLogins() {
   const label = { in: 'ล็อกอินแล้ว', out: 'ยังไม่ล็อกอิน', unknown: 'ไม่แน่ใจ' };
   for (const k of ['epic', 'steam', 'gog', 'itch', 'indiegala']) {
     if (!S.active || !S.active[k]) continue;
-    const st = (S.logins && S.logins[k] && S.logins[k].state) || 'unknown';
+    const info = (S.logins && S.logins[k]) || {};
+    const st = info.state || 'unknown';
+    // "out" จากการเช็กเบื้องหลังอย่างเดียวยังไม่แน่ (การกันติดตามของเบราว์เซอร์อาจบังคุกกี้)
+    const guess = st === 'out' && info.how === 'check';
     const url = S.loginUrls && S.loginUrls[k];
     const tip = st === 'in' ? 'พร้อมกดรับเกมอัตโนมัติ'
+      : guess ? 'เช็กเบื้องหลังไม่เห็นการล็อกอิน แต่อาจผิดได้ — จะรู้แน่ตอนกดรับเกม · คลิกเพื่อเปิดหน้าล็อกอิน'
       : st === 'out' ? 'คลิกเพื่อไปล็อกอิน — ระหว่างนี้จะไม่กดรับอัตโนมัติให้ร้านนี้'
       : 'เช็กไม่ได้แน่ชัด จะรู้ผลจริงตอนกดรับเกมครั้งแรก — คลิกเพื่อเปิดหน้าล็อกอิน';
     const pill = el(st === 'in' ? 'span' : 'button', {
       type: st === 'in' ? null : 'button',
-      class: 'login ' + st, title: tip,
+      class: 'login ' + (guess ? 'unknown' : st), title: tip,
       on: st !== 'in' && url ? { click: () => browser.tabs.create({ url }) } : undefined,
-    }, [el('span', { class: 'dot' }), document.createTextNode(STORE_NAME[k]), el('small', { text: label[st] })]);
+    }, [el('span', { class: 'dot' }), document.createTextNode(STORE_NAME[k]),
+      el('small', { text: guess ? 'อาจยังไม่ล็อกอิน' : label[st] })]);
     box.append(pill);
   }
+}
+
+// ร้านเสริมที่ต้องขอสิทธิ์ก่อน — ต้องตรงกับ STORE_ORIGINS ใน background.js
+const GP_ORIGINS = ['https://www.gamerpower.com/*'];
+const STORE_ORIGINS = {
+  gog: ['https://www.gog.com/*', 'https://menu.gog.com/*', 'https://login.gog.com/*'],
+  itch: ['https://*.itch.io/*'],
+  indiegala: ['https://freebies.indiegala.com/*', 'https://www.indiegala.com/*'],
+  other: [],
+};
+
+/** แถบชวนเปิดร้านเพิ่ม + บอกว่าซ่อน DLC ไว้กี่รายการ */
+function renderMore() {
+  const list = $('moreList');
+  list.replaceChildren();
+  const off = Object.keys(STORE_ORIGINS).filter((k) => !(S.active && S.active[k]));
+  for (const k of off) {
+    list.append(el('button', {
+      type: 'button',
+      title: 'เบราว์เซอร์จะถามก่อนว่าอนุญาตให้เข้าเว็บร้านนี้ไหม',
+      on: {
+        click: () => {
+          // ต้องเรียก request ทันทีในตัวจัดการคลิก (กฎของ Firefox) — background จะเปิดร้านและตรวจใหม่ให้เอง
+          browser.permissions.request({ origins: [...STORE_ORIGINS[k], ...GP_ORIGINS] })
+            .then((ok) => { if (ok) toast(`เปิด ${STORE_NAME[k]} แล้ว`, 'กำลังดึงรายการเกม…'); })
+            .catch(() => {});
+        },
+      },
+    }, ['+ ' + STORE_NAME[k]]));
+  }
+  const dlc = S.hiddenDLC || 0;
+  if (dlc) {
+    list.append(el('button', {
+      type: 'button',
+      title: 'DLC ใช้ได้เฉพาะคนที่มีเกมหลัก และต้องกดรับเองที่หน้าร้าน',
+      on: { click: () => send({ type: 'save-settings', settings: { includeDLC: true } }) },
+    }, ['แสดง DLC ', el('small', { text: `(${dlc})` })]));
+  }
+  const parts = [];
+  if (off.length) parts.push('เปิดร้านเพิ่มเพื่อดึงเกมจาก ' + off.map((k) => STORE_NAME[k]).join(', '));
+  if (dlc) parts.push(`ซ่อน DLC ไว้ ${dlc} รายการ (ต้องมีเกมหลักก่อนถึงใช้ได้)`);
+  $('moreText').textContent = parts.join(' · ');
+  $('more').hidden = !list.children.length;
 }
 
 function reviewInfo(g) {
@@ -161,14 +211,14 @@ function actionButtons(g, big) {
   const st = statusOf(g.id);
   const done = DONE.has(st.status);
   const out = [];
-  if (!done && CLAIMABLE.has(g.store)) {
+  if (!done && canClaim(g)) {
     out.push(el('button', {
       type: 'button', class: 'cta', text: st.status === 'claiming' ? 'กำลังรับ…' : big ? 'รับเลยตอนนี้' : 'รับ',
       disabled: st.status === 'claiming' ? '' : null,
       on: { click: () => send({ type: 'claim', id: g.id }) },
     }));
   }
-  if (!done && !CLAIMABLE.has(g.store)) {
+  if (!done && !canClaim(g)) {
     out.push(el('button', {
       type: 'button', class: 'ghost', text: 'รับแล้ว', title: 'ทำเครื่องหมายว่ารับเกมนี้แล้ว',
       on: { click: () => send({ type: 'mark-done', id: g.id }) },
@@ -191,7 +241,7 @@ function renderHero() {
   const now = Date.now();
   const candidates = S.games
     .filter((g) => !DONE.has(statusOf(g.id).status) && g.endDate && Date.parse(g.endDate) > now)
-    .sort((a, b) => Date.parse(a.endDate) - Date.parse(b.endDate) || (CLAIMABLE.has(b.store) - CLAIMABLE.has(a.store)));
+    .sort((a, b) => Date.parse(a.endDate) - Date.parse(b.endDate) || (canClaim(b) - canClaim(a)));
   const g = candidates[0];
   const hero = $('hero');
   hero.hidden = !g;
@@ -269,8 +319,10 @@ function renderGrid() {
     ]);
     const rv = reviewInfo(g);
     const loginOut = S.logins && S.logins[g.store] && S.logins[g.store].state === 'out';
-    const stateText = st.detail || STATUS_TEXT[st.status] ||
-      (!CLAIMABLE.has(g.store) ? 'กดเปิดหน้าร้านแล้วรับเอง'
+    const dlcText = g.kind === 'dlc' && !done
+      ? `DLC${g.baseGame ? ' ของ ' + g.baseGame : ''} — ต้องมีเกมหลัก · เปิดหน้าร้านแล้วกดรับเอง` : '';
+    const stateText = dlcText || st.detail || STATUS_TEXT[st.status] ||
+      (!canClaim(g) ? 'กดเปิดหน้าร้านแล้วรับเอง'
         : rv && !rv.pass ? `ไม่รับอัตโนมัติ: รีวิว ${rv.pct == null ? 'ยังไม่มี' : rv.pct + '%'} ต่ำกว่า ${rv.min}%`
         : loginOut ? `ล็อกอิน ${STORE_NAME[g.store]} ก่อน แล้วจะรับให้`
         : 'พร้อมรับ');
@@ -369,6 +421,7 @@ async function refresh() {
     announce();
     renderHeader();
     renderLogins();
+    renderMore();
     renderHero();
     renderGrid();
     renderLibrary();

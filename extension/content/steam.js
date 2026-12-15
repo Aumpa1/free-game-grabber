@@ -32,6 +32,7 @@
   }
 
   const loggedIn = !!document.querySelector('#account_pulldown, .user_avatar, #global_actions .playerAvatar');
+  F.login(loggedIn ? 'in' : 'out');
   if (!loggedIn) return F.report('needs-user', 'ยังไม่ได้ล็อกอิน Steam — ล็อกอินแล้วกดรับใหม่');
 
   let subid = null;

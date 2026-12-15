@@ -33,6 +33,12 @@ $Utf8         = [Text.UTF8Encoding]::new($false)
 function Step([string]$text) { Write-Host "`n▶ $text" -ForegroundColor Cyan }
 function Done([string]$text) { Write-Host "  ✓ $text" -ForegroundColor Green }
 
+# รันคำสั่งภายนอกแล้วหยุดทันทีถ้าล้มเหลว (ไม่ปล่อยให้ขึ้น ✓ ทั้งที่พัง)
+function Invoke-Checked([string]$what, [scriptblock]$cmd) {
+  & $cmd
+  if ($LASTEXITCODE) { throw "$what ล้มเหลว (exit $LASTEXITCODE)" }
+}
+
 # ---------- 0. ตรวจเครื่องมือ ----------
 Step 'ตรวจเครื่องมือ'
 foreach ($cmd in 'git', 'gh', 'npx') {
@@ -41,7 +47,22 @@ foreach ($cmd in 'git', 'gh', 'npx') {
 gh auth status *> $null
 if ($LASTEXITCODE) { throw 'ยังไม่ได้ล็อกอิน GitHub — รัน: gh auth login' }
 if ((git rev-parse --abbrev-ref HEAD) -ne 'main') { throw 'ต้องอยู่ที่ branch main' }
-git pull --ff-only --quiet
+
+# ชื่อผู้ commit: ใช้อีเมล no-reply ของ GitHub (ไม่เผยอีเมลจริง / ชื่อเครื่อง) ตั้งเฉพาะ repo นี้
+if (-not (git config user.email)) {
+  $login = gh api user --jq .login
+  $uid = gh api user --jq .id
+  if (-not $login -or -not $uid) { throw 'อ่านข้อมูลบัญชี GitHub ไม่ได้' }
+  git config user.name $login
+  git config user.email "$uid+$login@users.noreply.github.com"
+  Done "ตั้งชื่อผู้ commit เป็น $login (อีเมล no-reply)"
+}
+if ((git config user.email) -notlike '*@users.noreply.github.com') {
+  Write-Host "  ⚠ อีเมลผู้ commit ของ repo นี้คือ $(git config user.email) — จะถูกเผยแพร่ใน repo สาธารณะ" -ForegroundColor Yellow
+  if ((Read-Host '  ดำเนินการต่อ? (y/N)') -ne 'y') { throw 'ยกเลิก' }
+}
+
+Invoke-Checked 'git pull' { git pull --ff-only --quiet }
 Done 'พร้อม'
 
 # ---------- 1. API key ของ AMO (ใช้เฉพาะในรอบนี้ ไม่บันทึก) ----------
@@ -53,6 +74,12 @@ if (-not $apiSecret) {
   $apiSecret = [Net.NetworkCredential]::new('', $secure).Password
 }
 if (-not $apiKey -or -not $apiSecret) { throw 'ต้องใส่ API key ของ AMO' }
+# ตรวจรูปแบบก่อนส่ง (ไม่แสดงค่าจริงบนจอ) — ช่อง secret มองไม่เห็นตอนวาง จึงพลาดง่าย
+$apiKey = $apiKey.Trim(); $apiSecret = $apiSecret.Trim()
+if ($apiKey -notmatch '^user:\d+:\d+$') { throw 'JWT issuer ผิดรูปแบบ — ต้องเป็นแบบ user:ตัวเลข:ตัวเลข' }
+if ($apiSecret -notmatch '^[0-9a-f]{64}$') {
+  throw "JWT secret ผิดรูปแบบ (ได้ $($apiSecret.Length) ตัวอักษร ต้องเป็นตัวเลขฐาน 16 จำนวน 64 ตัว) — ลองคัดลอกใหม่จากหน้า API key ของ AMO"
+}
 
 # ---------- 2. เพิ่มเลขเวอร์ชัน ----------
 Step 'เพิ่มเลขเวอร์ชัน'
@@ -100,12 +127,12 @@ Done "เซ็นแล้ว: dist\$AssetName"
 
 # ---------- 4. commit + สร้าง GitHub Release ----------
 Step 'อัปโหลดขึ้น GitHub'
-git add -A
-git commit --quiet -m "Release v$Version"
-git push --quiet
+Invoke-Checked 'git add' { git add -A }
+Invoke-Checked 'git commit' { git commit --quiet -m "Release v$Version" }
+Invoke-Checked 'git push' { git push --quiet }
 if (-not $Notes) { $Notes = "Free Game Grabber v$Version" }
-gh release create "v$Version" $Xpi --repo $Repo --title "v$Version" --notes $Notes
-if ($LASTEXITCODE) { throw 'สร้าง GitHub Release ไม่สำเร็จ' }
+$head = git rev-parse HEAD
+Invoke-Checked 'สร้าง GitHub Release' { gh release create "v$Version" $Xpi --repo $Repo --target $head --title "v$Version" --notes $Notes }
 Done "Release v$Version"
 
 # ---------- 5. อัปเดต updates.json (Firefox อ่านไฟล์นี้เพื่อหาอัปเดต) ----------
@@ -120,9 +147,9 @@ $list.Add([ordered]@{
 })
 $updates.addons[$AddonId].updates = @($list | Select-Object -Last 10)
 [IO.File]::WriteAllText($UpdatesPath, ($updates | ConvertTo-Json -Depth 10) + "`n", $Utf8)
-git add updates.json
-git commit --quiet -m "updates.json → v$Version"
-git push --quiet
+Invoke-Checked 'git add' { git add updates.json }
+Invoke-Checked 'git commit' { git commit --quiet -m "updates.json → v$Version" }
+Invoke-Checked 'git push' { git push --quiet }
 Done 'เผยแพร่แล้ว'
 
 Write-Host "`n🎉 ปล่อย v$Version เรียบร้อย" -ForegroundColor Green

@@ -17,6 +17,8 @@ const GP_API = 'https://www.gamerpower.com/api/giveaways?type=game';
 
 // ร้านที่ส่วนเสริมกดรับให้ได้ ร้านอื่นจะแจ้งเตือน + เปิดลิงก์ให้กดเอง
 const CLAIMABLE = new Set(['epic', 'steam', 'gog', 'itch', 'indiegala']);
+// DLC ที่ต้องผ่านตะกร้า/ชำระเงิน (฿0) → ไม่กดให้อัตโนมัติ ให้ผู้ใช้กดเองที่หน้าร้าน
+const canClaim = (g) => CLAIMABLE.has(g.store) && !g.manual;
 
 // สิทธิ์ที่ขอเฉพาะตอนคุณเปิดใช้ร้านนั้น (Epic/Steam ได้ตั้งแต่ติดตั้ง)
 // ต้องตรงกับ STORE_ORIGINS ใน popup/popup.js
@@ -85,9 +87,10 @@ const LOGIN_CHECK = {
     return 'unknown';
   },
   async steam() {
-    const r = await fetch('https://store.steampowered.com/about/', { credentials: 'include', cache: 'no-store' });
-    const m = (await r.text()).match(/g_AccountID\s*=\s*(\d+)/);
-    return m ? (m[1] !== '0' ? 'in' : 'out') : 'unknown';
+    // หน้าบัญชีจะพาไปหน้า login ถ้ายังไม่ได้ล็อกอิน
+    const r = await fetch('https://store.steampowered.com/account/', { credentials: 'include', cache: 'no-store' });
+    if (/\/login/.test(r.url)) return 'out';
+    return r.ok && /\/account/.test(r.url) ? 'in' : 'unknown';
   },
   async gog() {
     const r = await fetch('https://menu.gog.com/v1/account/basic', { credentials: 'include', cache: 'no-store' });
@@ -106,10 +109,16 @@ const LOGIN_CHECK = {
   },
 };
 
+const OBSERVED_TRUST_MS = 24 * 60 * 60 * 1000;
+
 async function setLogin(store, state, how) {
   const { logins = {} } = await browser.storage.local.get('logins');
-  // ผลจากการเช็กที่ไม่ชัด ("unknown") ไม่ทับผลที่รู้แน่จากการกดรับจริง
-  if (state === 'unknown' && logins[store] && logins[store].state !== 'unknown') return;
+  const prev = logins[store];
+  // ผลจากการเช็กที่ไม่ชัด ("unknown") ไม่ทับผลที่รู้แน่
+  if (state === 'unknown' && prev && prev.state !== 'unknown') return;
+  // สิ่งที่เห็นจากหน้าเว็บจริง (how = 'page' / 'claim') เชื่อถือได้มากกว่าการเช็กเบื้องหลัง
+  // เพราะการกันการติดตามของเบราว์เซอร์อาจไม่ส่งคุกกี้ไปกับการเช็กเบื้องหลัง
+  if (how === 'check' && prev && prev.how !== 'check' && Date.now() - prev.at < OBSERVED_TRUST_MS) return;
   logins[store] = { state, at: Date.now(), how };
   await browser.storage.local.set({ logins });
   notifyPopup();
@@ -155,6 +164,7 @@ const DEFAULT_SETTINGS = {
   intervalHours: 6,
   notify: true,
   includeNonPC: false, // มือถือ / VR / คอนโซล
+  includeDLC: false,   // DLC / ไอเทมเสริม (ต้องมีเกมหลักก่อน)
   steamMinReview: 0,   // 0 = ไม่กรอง, เช่น 80 = ข้ามเกม Steam ที่รีวิวบวกต่ำกว่า 80%
   stores: { epic: true, steam: true, gog: true, itch: true, indiegala: true, other: true },
 };
@@ -315,7 +325,39 @@ async function fetchSteam() {
       endDate: null,
     });
   }
+  await Promise.all(out.map(addSteamDetails));
   return out;
+}
+
+// ข้อมูลจาก appdetails ไม่ค่อยเปลี่ยน → จำไว้ในหน่วยความจำ
+const steamDetailsCache = new Map();
+
+/** ถาม Steam ว่าเป็นเกมหรือ DLC + รูปปกที่ถูกต้อง (URL รูปของ DLC ใหม่ๆ เดาเอาไม่ได้) */
+async function addSteamDetails(g) {
+  const appid = g.id.slice('steam:'.length);
+  let d = steamDetailsCache.get(appid);
+  if (!d) {
+    try {
+      const r = await fetch(`https://store.steampowered.com/api/appdetails?appids=${appid}&filters=basic&cc=TH&l=english`,
+        { credentials: 'omit', cache: 'no-store' });
+      const j = r.ok ? await r.json() : null;
+      const data = j && j[appid] && j[appid].success ? j[appid].data : null;
+      if (!data) return;
+      d = {
+        type: String(data.type || ''),
+        baseGame: data.fullgame && data.fullgame.name ? String(data.fullgame.name) : '',
+        header: /^https:\/\/[a-z0-9.-]+\.steamstatic\.com\//.test(data.header_image || '') ? data.header_image : '',
+      };
+      steamDetailsCache.set(appid, d);
+    } catch (_) { return; }
+  }
+  if (d.header) g.cover = d.header;
+  if (d.type === 'dlc') {
+    g.kind = 'dlc';
+    g.baseGame = d.baseGame;
+    // DLC ลด 100% ของ Steam ส่วนใหญ่ต้องผ่านตะกร้า (฿0) ไม่ใช่ปุ่ม Add to Account → ให้กดเอง
+    g.manual = true;
+  }
 }
 
 /** แปลง URL ปลายทางเป็นร้านที่รู้จัก + key สำหรับกันรายการซ้ำ */
@@ -420,7 +462,7 @@ async function checkGames({ manual = false } = {}) {
     ]);
     // แหล่งหลักมาก่อน แล้วเติมจาก GamerPower โดยกันรายการซ้ำ
     const byId = new Map();
-    const games = [];
+    const merged = [];
     for (const g of [...epic, ...steam, ...gp]) {
       if (!active[g.store]) continue;
       const first = byId.get(g.id);
@@ -430,12 +472,15 @@ async function checkGames({ manual = false } = {}) {
         continue;
       }
       byId.set(g.id, g);
-      games.push(g);
+      merged.push(g);
     }
+    // DLC ใช้ได้เฉพาะคนที่มีเกมหลัก → ซ่อนไว้ก่อน เว้นแต่ผู้ใช้เปิด "รวม DLC"
+    const games = merged.filter((g) => settings.includeDLC || g.kind !== 'dlc');
+    const hiddenDLC = merged.length - games.length;
 
     const { games: prevGames } = await browser.storage.local.get('games');
     const prevIds = new Set((prevGames || []).map((g) => g.id));
-    await browser.storage.local.set({ games, lastCheck: Date.now() });
+    await browser.storage.local.set({ games, hiddenDLC, lastCheck: Date.now() });
 
     const statuses = await getStatuses();
     const fresh = games.filter((g) => !prevIds.has(g.id) && !DONE.has((statuses[g.id] || {}).status));
@@ -449,10 +494,12 @@ async function checkGames({ manual = false } = {}) {
       const { logins = {} } = await browser.storage.local.get('logins');
       const skippedLogin = new Set();
       const todo = games.filter((g) => {
-        if (!CLAIMABLE.has(g.store)) return false;
+        if (!canClaim(g)) return false;
         if (!passesReview(g, settings)) return false;
-        // รู้แน่ว่ายังไม่ได้ล็อกอิน → ไม่ต้องเปิดแท็บให้เสียเวลา
-        if (logins[g.store] && logins[g.store].state === 'out') { skippedLogin.add(g.store); return false; }
+        // หน้าเว็บจริงยืนยันว่ายังไม่ได้ล็อกอิน → ไม่ต้องเปิดแท็บให้เสียเวลา
+        // (ผลจากการเช็กเบื้องหลังอย่างเดียวไม่พอ เพราะอาจผิดได้)
+        const lg = logins[g.store];
+        if (lg && lg.state === 'out' && lg.how !== 'check') { skippedLogin.add(g.store); return false; }
         const st = statuses[g.id];
         if (!st) return true;
         if (DONE.has(st.status)) return false;
@@ -487,7 +534,7 @@ const tabGames = new Map();  // tabId -> game (ยังจำไว้หลั
 
 function enqueue(games) {
   for (const g of games) {
-    if (!CLAIMABLE.has(g.store)) continue;
+    if (!canClaim(g)) continue;
     if (!queue.some((q) => q.id === g.id) && ![...pending.values()].some((p) => p.game.id === g.id)) {
       queue.push(g);
     }
@@ -604,6 +651,12 @@ browser.runtime.onMessage.addListener((msg, sender) => {
     case 'fgg-result':
       if (tabId != null) finish(tabId, { status: msg.status, detail: msg.detail });
       return;
+    case 'fgg-login':
+      // สคริปต์ในหน้าร้าน (เฉพาะแท็บที่ส่วนเสริมเปิด) รายงานว่าเห็นสถานะล็อกอินอะไร
+      if (tabId != null && tabGames.has(tabId) && ['in', 'out'].includes(msg.state)) {
+        setLogin(tabGames.get(tabId).store, msg.state, 'page');
+      }
+      return;
     case 'fgg-progress':
       if (tabId != null && pending.has(tabId)) {
         setStatus(pending.get(tabId).game.id, 'claiming', msg.detail);
@@ -613,10 +666,11 @@ browser.runtime.onMessage.addListener((msg, sender) => {
     // จาก popup
     case 'get-state':
       return (async () => {
-        const data = await browser.storage.local.get(['games', 'lastCheck', 'log', 'history', 'logins']);
+        const data = await browser.storage.local.get(['games', 'hiddenDLC', 'lastCheck', 'log', 'history', 'logins']);
         const settings = await getSettings();
         return {
           games: data.games || [],
+          hiddenDLC: data.hiddenDLC || 0,
           history: data.history || [],
           logins: data.logins || {},
           active: await activeStores(settings),
@@ -683,6 +737,8 @@ browser.runtime.onMessage.addListener((msg, sender) => {
         await browser.storage.local.set({ settings: next });
         await scheduleAlarm();
         notifyPopup();
+        // ตัวกรองที่มีผลกับรายการ → ดึงรายการใหม่ทันที
+        if (!!current.includeDLC !== !!next.includeDLC || !!current.includeNonPC !== !!next.includeNonPC) checkGames();
         return true;
       })();
     case 'clear-log':

@@ -18,6 +18,8 @@ const STORE_NAME = {
   epic: 'Epic', steam: 'Steam', gog: 'GOG', itch: 'itch.io', indiegala: 'IndieGala', other: 'ร้านอื่น',
 };
 const CLAIMABLE = new Set(['epic', 'steam', 'gog', 'itch', 'indiegala']);
+// DLC ที่ต้องผ่านตะกร้า/ชำระเงิน (฿0) → ไม่กดให้อัตโนมัติ ให้ผู้ใช้กดเองที่หน้าร้าน
+const canClaim = (g) => CLAIMABLE.has(g.store) && !g.manual;
 let filter = 'all';
 
 function el(tag, props = {}, children = []) {
@@ -77,7 +79,7 @@ async function render() {
     if (filter !== 'all' && g.store !== filter) continue;
     const st = s.statuses[g.id] || {};
     const done = st.status === 'claimed' || st.status === 'owned';
-    const claimable = CLAIMABLE.has(g.store);
+    const claimable = canClaim(g);
 
     const titleLine = el('div', { class: 'title', title: g.instructions ? `${g.title}\n\n${g.instructions}` : g.title, text: g.title });
     const storeLabel = g.store === 'other' && g.shop ? g.shop : STORE_NAME[g.store] || g.store;
@@ -87,7 +89,9 @@ async function render() {
       g.endDate ? document.createTextNode(' · ถึง ' + fmtTime(Date.parse(g.endDate))) : null,
       st.status ? el('span', { class: 'pill ' + st.status, text: STATUS_TEXT[st.status] || st.status }) : null,
     ]);
-    const detailText = !done && (st.detail || (!claimable ? 'กด “เปิด” แล้วรับเองที่หน้าร้าน' : ''));
+    const detailText = !done && (
+      (g.kind === 'dlc' ? `DLC${g.baseGame ? ' ของ ' + g.baseGame : ''} — ต้องมีเกมหลัก · กด “เปิด” แล้วรับเอง` : '') ||
+      st.detail || (!claimable ? 'กด “เปิด” แล้วรับเองที่หน้าร้าน' : ''));
     const detail = detailText ? el('div', { class: 'detail', title: detailText, text: detailText }) : null;
 
     const btns = el('div', { class: 'btns' });
@@ -125,6 +129,7 @@ async function render() {
   $('notify').checked = set.notify;
   for (const k of STORE_KEYS) $(k).checked = !!s.active[k];
   $('includeNonPC').checked = !!set.includeNonPC;
+  $('includeDLC').checked = !!set.includeDLC;
   $('steamMinReview').value = String(set.steamMinReview || 0);
   $('intervalHours').value = String(set.intervalHours);
 
@@ -153,6 +158,7 @@ function saveSettings() {
       autoClaim: $('autoClaim').checked,
       notify: $('notify').checked,
       includeNonPC: $('includeNonPC').checked,
+      includeDLC: $('includeDLC').checked,
       intervalHours: Number($('intervalHours').value),
       steamMinReview: Number($('steamMinReview').value),
       stores: { epic: $('epic').checked, steam: $('steam').checked },
@@ -160,7 +166,7 @@ function saveSettings() {
   }).then(() => send({ type: 'check-now' })); // ตรวจใหม่ให้รายการตรงกับร้านที่เลือก
 }
 
-for (const id of ['autoCheck', 'autoClaim', 'notify', 'includeNonPC', 'intervalHours', 'steamMinReview', 'epic', 'steam']) {
+for (const id of ['autoCheck', 'autoClaim', 'notify', 'includeNonPC', 'includeDLC', 'intervalHours', 'steamMinReview', 'epic', 'steam']) {
   $(id).addEventListener('change', saveSettings);
 }
 

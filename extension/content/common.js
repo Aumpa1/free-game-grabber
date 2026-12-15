@@ -57,6 +57,10 @@ if (!window.FGG) {
       return browser.runtime.sendMessage({ type: 'fgg-result', status, detail }).catch(() => {});
     },
 
+    login(state) {
+      return browser.runtime.sendMessage({ type: 'fgg-login', state }).catch(() => {});
+    },
+
     progress(detail) {
       return browser.runtime.sendMessage({ type: 'fgg-progress', detail }).catch(() => {});
     },
