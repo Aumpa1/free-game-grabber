@@ -1,7 +1,13 @@
 {
   "addons": {
     "free-game-grabber@local.addon": {
-      "updates": []
+      "updates": [
+        {
+          "version": "1.4.0",
+          "update_link": "https://github.com/Aumpa1/free-game-grabber/releases/download/v1.4.0/free-game-grabber-1.4.0.xpi",
+          "update_hash": "sha256:db3ff386786457e517ac960ded54a919d4dc016e953140ae16904488911b0333"
+        }
+      ]
     }
   }
 }
