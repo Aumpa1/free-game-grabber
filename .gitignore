@@ -1,0 +1,6 @@
+dist/
+*.xpi
+*.zip
+.env
+.web-ext-config.*
+node_modules/
