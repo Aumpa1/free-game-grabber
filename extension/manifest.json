@@ -1,7 +1,7 @@
 {
   "manifest_version": 2,
   "name": "Free Game Grabber",
-  "version": "1.4.1",
+  "version": "1.4.2",
   "description": "ตรวจและกดรับเกมฟรีจาก Epic, Steam, GOG, itch.io, IndieGala และแจ้งเกมแจกจากร้านอื่น — ไม่เก็บข้อมูล ไม่ส่งข้อมูลออกไปไหน",
   "icons": {
     "48": "icons/icon-48.png",

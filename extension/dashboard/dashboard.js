@@ -211,7 +211,15 @@ function actionButtons(g, big) {
   const st = statusOf(g.id);
   const done = DONE.has(st.status);
   const out = [];
-  if (!done && canClaim(g)) {
+  const waiting = !done && S.waiting && S.waiting.includes(g.id);
+  if (waiting) {
+    // หน้าเกมรออยู่ในหน้าต่างเบื้องหลัง (captcha / ล็อกอิน) — เปิดขึ้นมาเฉพาะตอนผู้ใช้กด
+    out.push(el('button', {
+      type: 'button', class: 'cta warn', text: big ? 'เปิดให้ฉันยืนยัน' : 'ยืนยันเอง',
+      title: 'เปิดหน้าที่รออยู่ขึ้นมา (เช่น captcha) แก้เสร็จแล้วระบบรับต่อเองและปิดหน้าต่างให้',
+      on: { click: () => send({ type: 'show-claim-tab', id: g.id }) },
+    }));
+  } else if (!done && canClaim(g)) {
     out.push(el('button', {
       type: 'button', class: 'cta', text: st.status === 'claiming' ? 'กำลังรับ…' : big ? 'รับเลยตอนนี้' : 'รับ',
       disabled: st.status === 'claiming' ? '' : null,

@@ -95,7 +95,11 @@ async function render() {
     const detail = detailText ? el('div', { class: 'detail', title: detailText, text: detailText }) : null;
 
     const btns = el('div', { class: 'btns' });
-    if (!done && claimable) {
+    if (!done && (s.waiting || []).includes(g.id)) {
+      const w = el('button', { type: 'button', class: 'small primary', text: 'ยืนยันเอง', title: 'เปิดหน้าที่รออยู่ (เช่น captcha)' });
+      w.addEventListener('click', () => send({ type: 'show-claim-tab', id: g.id }));
+      btns.append(w);
+    } else if (!done && claimable) {
       const b = el('button', { type: 'button', class: 'small primary', text: 'รับ' });
       b.disabled = st.status === 'claiming';
       b.addEventListener('click', () => send({ type: 'claim', id: g.id }));

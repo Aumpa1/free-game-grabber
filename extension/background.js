@@ -559,22 +559,50 @@ async function runQueue() {
 
 function claimOne(game) {
   return new Promise(async (resolve) => {
-    await setStatus(game.id, 'claiming', 'กำลังเปิดหน้าเกม');
+    // ถ้ามีหน้าต่างเก่าของเกมนี้ค้างอยู่ (เช่น รอ captcha) ปิดก่อนแล้วเริ่มใหม่
+    for (const [tid, g] of [...tabGames]) if (g.id === game.id && !pending.has(tid)) closeClaimWindow(tid);
+    await setStatus(game.id, 'claiming', 'กำลังเปิดหน้าเกมเบื้องหลัง');
     addLog('เริ่มรับ: ' + game.title);
     let tab;
     try {
-      tab = await browser.tabs.create({ url: game.url, active: false });
+      // เปิดในหน้าต่างแยกที่ย่อไว้ — ไม่มีแท็บโผล่ในหน้าต่างที่คุณใช้อยู่ ดูความคืบหน้าได้จากแดชบอร์ด
+      const win = await browser.windows.create({ url: game.url, state: 'minimized' });
+      tab = win.tabs[0];
+      claimWin.set(tab.id, win.id);
     } catch (e) {
-      await setStatus(game.id, 'failed', 'เปิดแท็บไม่ได้');
+      await setStatus(game.id, 'failed', 'เปิดหน้าเกมเบื้องหลังไม่ได้');
       return resolve();
     }
     const timer = setTimeout(
-      () => finish(tab.id, { status: 'timeout', detail: 'หมดเวลา — แท็บยังเปิดอยู่ให้ตรวจเอง' }),
+      () => finish(tab.id, { status: 'timeout', detail: 'หมดเวลา — กด “เปิดหน้าร้าน” เพื่อลองเอง' }),
       CLAIM_TIMEOUT_MS
     );
     pending.set(tab.id, { game, resolve, timer });
     tabGames.set(tab.id, game);
   });
+}
+
+// tabId → windowId ของหน้าต่างเบื้องหลังที่เปิดไว้กดรับ
+const claimWin = new Map();
+
+/** ปิดหน้าต่างเบื้องหลังของแท็บนี้ (ไม่แตะหน้าต่างอื่นของผู้ใช้) */
+function closeClaimWindow(tabId) {
+  const winId = claimWin.get(tabId);
+  claimWin.delete(tabId);
+  tabGames.delete(tabId);
+  if (winId != null) browser.windows.remove(winId).catch(() => {});
+}
+
+/** แสดงหน้าที่ต้องให้ผู้ใช้ช่วย (captcha / ล็อกอิน) — เรียกเมื่อผู้ใช้กดจากแดชบอร์ดเท่านั้น */
+async function showClaimTab(gameId) {
+  for (const [tabId, g] of tabGames) {
+    if (g.id !== gameId) continue;
+    const winId = claimWin.get(tabId);
+    if (winId != null) await browser.windows.update(winId, { state: 'normal', focused: true }).catch(() => {});
+    await browser.tabs.update(tabId, { active: true }).catch(() => {});
+    return true;
+  }
+  return false;
 }
 
 async function finish(tabId, result) {
@@ -587,8 +615,9 @@ async function finish(tabId, result) {
     if (DONE.has(result.status)) {
       await setStatus(game.id, result.status, result.detail);
       addLog(`รับสำเร็จ (หลังผู้ใช้ช่วย): ${game.title}`);
-      tabGames.delete(tabId);
+      closeClaimWindow(tabId);
       updateBadge();
+      if (result.status === 'claimed') notify('รับเกมฟรีแล้ว', game.title);
     }
     return;
   }
@@ -611,15 +640,15 @@ async function finish(tabId, result) {
   if (DONE.has(result.status)) setLogin(game.store, 'in', 'claim');
   else if (result.status === 'needs-user' && /ล็อกอิน|login/i.test(result.detail || '')) setLogin(game.store, 'out', 'claim');
 
-  if (DONE.has(result.status)) {
-    tabGames.delete(tabId);
-    browser.tabs.remove(tabId).catch(() => {});
+  if (result.status === 'needs-user') {
+    // ไม่เด้งหน้าต่างขึ้นมาเอง — ค้างไว้แบบย่อ ผู้ใช้กด "แก้ตรงนี้" ในแดชบอร์ดเมื่อพร้อม
+    notify(label + ': ' + game.title, (result.detail || '') + ' · กดในแดชบอร์ดเพื่อเปิดดู');
+  } else {
+    closeClaimWindow(tabId);
     if (result.status === 'claimed') notify('รับเกมฟรีแล้ว', game.title);
-  } else if (result.status !== 'cancelled') {
-    if (result.status === 'needs-user') {
-      browser.tabs.update(tabId, { active: true }).catch(() => {});
+    else if (result.status !== 'cancelled' && result.status !== 'owned') {
+      notify(label + ': ' + game.title, result.detail || 'ลองกด “เปิดหน้าร้าน” ในแดชบอร์ดเพื่อดูเอง');
     }
-    notify(label + ': ' + game.title, result.detail || 'เปิดแท็บไว้ให้คุณตรวจดู');
   }
   p.resolve();
 }
@@ -627,6 +656,7 @@ async function finish(tabId, result) {
 browser.tabs.onRemoved.addListener((tabId) => {
   if (pending.has(tabId)) finish(tabId, { status: 'cancelled' });
   tabGames.delete(tabId);
+  claimWin.delete(tabId);
 });
 
 // ถ้า Epic พาไปหน้า login แปลว่ายังไม่ได้ล็อกอิน
@@ -671,6 +701,8 @@ browser.runtime.onMessage.addListener((msg, sender) => {
         return {
           games: data.games || [],
           hiddenDLC: data.hiddenDLC || 0,
+          // เกมที่หน้าต่างเบื้องหลังยังรอให้ผู้ใช้ช่วย (captcha / ล็อกอิน)
+          waiting: [...tabGames].filter(([tid]) => !pending.has(tid) && claimWin.has(tid)).map(([, g]) => g.id),
           history: data.history || [],
           logins: data.logins || {},
           active: await activeStores(settings),
@@ -684,6 +716,8 @@ browser.runtime.onMessage.addListener((msg, sender) => {
           queued: queue.length,
         };
       })();
+    case 'show-claim-tab':
+      return showClaimTab(String(msg.id || ''));
     case 'check-now':
       checkGames({ manual: true });
       return Promise.resolve(true);
