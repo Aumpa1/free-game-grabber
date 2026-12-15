@@ -6,6 +6,11 @@
           "version": "1.4.0",
           "update_link": "https://github.com/Aumpa1/free-game-grabber/releases/download/v1.4.0/free-game-grabber-1.4.0.xpi",
           "update_hash": "sha256:db3ff386786457e517ac960ded54a919d4dc016e953140ae16904488911b0333"
+        },
+        {
+          "version": "1.4.1",
+          "update_link": "https://github.com/Aumpa1/free-game-grabber/releases/download/v1.4.1/free-game-grabber-1.4.1.xpi",
+          "update_hash": "sha256:367888a2b9c00792f7da9c82f9bbe4d80058fdc39bcd69658e3d03c83cb7a2a4"
         }
       ]
     }
