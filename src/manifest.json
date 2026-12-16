@@ -1,0 +1,67 @@
+{
+  "manifest_version": 2,
+  "name": "Free Game Grabber",
+  "version": "2.0.0",
+  "description": "ตรวจและกดรับเกมฟรีจาก Epic, Steam, GOG, itch.io, IndieGala และแจ้งเกมแจกจากร้านอื่น — ไม่เก็บข้อมูล ไม่ส่งข้อมูลออกไปไหน",
+  "icons": {
+    "48": "icons/icon-48.png",
+    "96": "icons/icon-96.png"
+  },
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "free-game-grabber@local.addon",
+      "strict_min_version": "142.0",
+      "update_url": "https://raw.githubusercontent.com/Aumpa1/free-game-grabber/main/updates.json",
+      "data_collection_permissions": {
+        "required": ["none"]
+      }
+    }
+  },
+  "permissions": [
+    "storage",
+    "alarms",
+    "notifications",
+    "https://store-site-backend-static-ipv4.ak.epicgames.com/*",
+    "https://store.epicgames.com/*",
+    "https://www.epicgames.com/account/*",
+    "https://www.epicgames.com/id/*",
+    "https://store.steampowered.com/*"
+  ],
+  "optional_permissions": [
+    "https://www.gamerpower.com/*",
+    "https://www.gog.com/*",
+    "https://menu.gog.com/*",
+    "https://login.gog.com/*",
+    "https://*.itch.io/*",
+    "https://freebies.indiegala.com/*",
+    "https://www.indiegala.com/*"
+  ],
+  "background": {
+    "scripts": ["background.js"],
+    "persistent": true
+  },
+  "browser_action": {
+    "default_popup": "ui/popup.html",
+    "default_icon": {
+      "48": "icons/icon-48.png",
+      "96": "icons/icon-96.png"
+    },
+    "default_title": "Free Game Grabber"
+  },
+  "content_scripts": [
+    {
+      "matches": ["https://store.epicgames.com/*"],
+      "js": ["content/epic.js"],
+      "all_frames": true,
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://store.steampowered.com/app/*",
+        "https://store.steampowered.com/agecheck/app/*"
+      ],
+      "js": ["content/steam.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}

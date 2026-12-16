@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Free Game Grabber</title>
+  <link rel="icon" href="../icons/icon-48.png">
+  <link rel="stylesheet" href="dashboard.css">
+</head>
+<body>
+  <header class="top">
+    <div class="brand">
+      <img src="../icons/icon-96.png" alt="" width="34" height="34">
+      <div>
+        <div class="brand-name">Free Game Grabber</div>
+        <div class="brand-sub" id="status">กำลังโหลด…</div>
+      </div>
+    </div>
+    <nav class="tabs" role="tablist">
+      <button role="tab" data-tab="now" class="on">แจกอยู่ตอนนี้</button>
+      <button role="tab" data-tab="library">คลังที่เก็บแล้ว</button>
+      <button role="tab" data-tab="settings">ตั้งค่า</button>
+      <button role="tab" data-tab="log">บันทึก</button>
+    </nav>
+    <div class="top-actions">
+      <button id="check" class="ghost" type="button"><span class="spin" aria-hidden="true">↻</span> ตรวจตอนนี้</button>
+      <button id="claimAll" class="cta" type="button">รับทั้งหมด</button>
+    </div>
+  </header>
+
+  <section class="stats" aria-label="สถิติ">
+    <div class="stat"><span class="num" id="sNow">0</span><span class="lbl">แจกอยู่ตอนนี้</span></div>
+    <div class="stat"><span class="num" id="sLeft">0</span><span class="lbl">ยังไม่ได้รับ</span></div>
+    <div class="stat"><span class="num" id="sGot">0</span><span class="lbl">เก็บไปแล้วทั้งหมด</span></div>
+    <div class="stat wide"><span class="num money" id="sSaved">—</span><span class="lbl">มูลค่าเกมที่ได้มาฟรี</span></div>
+  </section>
+
+  <section class="logins" aria-label="สถานะล็อกอิน">
+    <span class="logins-lbl">สถานะล็อกอิน</span>
+    <div class="logins-list" id="logins"></div>
+    <button id="recheckLogins" class="ghost small" type="button">เช็กใหม่</button>
+  </section>
+
+  <section class="more" id="more" aria-label="เปิดร้านเพิ่ม" hidden>
+    <div class="more-text"><strong>อยากเห็นเกมมากขึ้น?</strong><span id="moreText"></span></div>
+    <div class="more-list" id="moreList"></div>
+  </section>
+
+  <main>
+    <section id="tab-now" class="panel">
+      <article id="hero" class="hero" hidden>
+        <div class="hero-bg" id="heroBg"></div>
+        <div class="hero-body">
+          <div class="eyebrow">⏳ ใกล้หมดเขตที่สุด</div>
+          <h1 id="heroTitle"></h1>
+          <div class="hero-meta" id="heroMeta"></div>
+          <div class="clock" id="heroClock" aria-live="off">
+            <div><b data-u="d">0</b><span>วัน</span></div>
+            <div><b data-u="h">00</b><span>ชม.</span></div>
+            <div><b data-u="m">00</b><span>นาที</span></div>
+            <div><b data-u="s">00</b><span>วินาที</span></div>
+          </div>
+          <div class="hero-actions" id="heroActions"></div>
+        </div>
+      </article>
+
+      <div class="bar">
+        <div class="chips" id="chips"></div>
+        <label class="toggle"><input type="checkbox" id="hideDone"> ซ่อนเกมที่รับแล้ว</label>
+      </div>
+      <div class="grid" id="grid"></div>
+      <p class="empty" id="emptyNow" hidden>ยังไม่มีข้อมูล — กด “ตรวจตอนนี้”</p>
+    </section>
+
+    <section id="tab-library" class="panel" hidden>
+      <div class="bar">
+        <input id="search" type="search" placeholder="ค้นหาเกมในคลัง…" autocomplete="off">
+        <div class="chips" id="libChips"></div>
+      </div>
+      <div class="lib" id="lib"></div>
+      <button id="libMore" class="ghost more-btn" type="button" hidden>แสดงเพิ่ม</button>
+      <p class="empty" id="emptyLib" hidden>ยังไม่มีเกมในคลัง — เกมที่รับสำเร็จจะมาอยู่ที่นี่</p>
+    </section>
+
+    <section id="tab-settings" class="panel settings" hidden>
+      <div class="set-card">
+        <h2>การทำงานอัตโนมัติ</h2>
+        <label class="sw"><input type="checkbox" id="autoClaim"><span>กดรับให้อัตโนมัติเมื่อเจอเกมใหม่</span></label>
+        <label class="sw"><input type="checkbox" id="autoCheck"><span>ตรวจเกมฟรีอัตโนมัติ ทุก
+          <select id="intervalHours">
+            <option value="1">1</option><option value="3">3</option><option value="6">6</option>
+            <option value="12">12</option><option value="24">24</option>
+          </select> ชั่วโมง</span></label>
+        <label class="sw"><input type="checkbox" id="notify"><span>แจ้งเตือน</span></label>
+      </div>
+
+      <div class="set-card">
+        <h2>ร้านค้า</h2>
+        <label class="sw"><input type="checkbox" id="st-epic"><span>Epic Games Store</span></label>
+        <label class="sw"><input type="checkbox" id="st-steam"><span>Steam</span></label>
+        <label class="sub">รับเฉพาะเกม Steam ที่รีวิวบวกอย่างน้อย
+          <select id="steamMinReview">
+            <option value="0">ไม่กรอง</option><option value="50">50%</option><option value="70">70%</option>
+            <option value="80">80%</option><option value="90">90%</option>
+          </select>
+        </label>
+        <p class="hint">ร้านเสริม — ติ๊กแล้วเบราว์เซอร์จะถามขออนุญาตเข้าเว็บร้านนั้นก่อน</p>
+        <label class="sw"><input type="checkbox" id="st-gog"><span>GOG</span></label>
+        <label class="sw"><input type="checkbox" id="st-itch"><span>itch.io</span></label>
+        <label class="sw"><input type="checkbox" id="st-indiegala"><span>IndieGala</span></label>
+        <label class="sw"><input type="checkbox" id="st-other"><span>ร้านอื่นๆ (แจ้งเตือนอย่างเดียว)</span></label>
+      </div>
+
+      <div class="set-card">
+        <h2>ตัวกรอง</h2>
+        <label class="sw"><input type="checkbox" id="includeDLC"><span>รวม DLC / ไอเทมเสริม (ต้องมีเกมหลัก)</span></label>
+        <label class="sw"><input type="checkbox" id="includeNonPC"><span>รวมเกมมือถือ / VR / คอนโซล</span></label>
+      </div>
+
+      <div class="set-card wide">
+        <h2>โหมดแอป</h2>
+        <p class="hint">เปิดแดชบอร์ดเป็นหน้าต่างของตัวเอง ไม่มีแถบแท็บ — เหมือนแอปแยก แต่ใช้การล็อกอินในเบราว์เซอร์ของคุณ (ไม่ต้องล็อกอินใหม่)</p>
+        <div class="row-btns">
+          <button id="openApp" class="cta" type="button">เปิดแบบแอปตอนนี้</button>
+        </div>
+        <h3>สร้างไอคอนบน Desktop (Windows)</h3>
+        <ol class="steps">
+          <li>กด “คัดลอกคำสั่ง”</li>
+          <li>เปิด PowerShell (กด Start พิมพ์ <b>PowerShell</b>) แล้ววาง (คลิกขวา) กด Enter</li>
+          <li>จะได้ไอคอน <b>Free Game Grabber</b> บน Desktop — ดับเบิลคลิกเพื่อเปิดแอป</li>
+        </ol>
+        <div class="row-btns">
+          <button id="copyShortcut" class="ghost" type="button">คัดลอกคำสั่ง</button>
+          <span id="copyDone" class="muted" hidden>คัดลอกแล้ว ✓</span>
+        </div>
+        <details class="peek"><summary>ดูคำสั่งก่อนรัน</summary><pre id="shortcutCmd"></pre></details>
+      </div>
+    </section>
+
+    <section id="tab-log" class="panel" hidden>
+      <div class="bar"><span class="muted">100 รายการล่าสุด</span><button id="clearLog" class="ghost small" type="button">ล้างบันทึก</button></div>
+      <ol class="log" id="log"></ol>
+    </section>
+  </main>
+
+  <footer class="foot">ไม่เก็บ/ไม่ส่งข้อมูลของคุณไปที่ไหน · ไม่ข้าม captcha · ใช้การล็อกอินในเบราว์เซอร์ของคุณเอง</footer>
+
+  <div class="toasts" id="toasts" aria-live="polite"></div>
+  <div class="confetti" id="confetti" aria-hidden="true"></div>
+
+  <script src="dashboard.js"></script>
+</body>
+</html>

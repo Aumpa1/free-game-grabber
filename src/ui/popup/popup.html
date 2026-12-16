@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <img src="../icons/icon-48.png" alt="" width="22" height="22">
+      <strong>Free Game Grabber</strong>
+    </div>
+    <div class="actions">
+      <button id="check" type="button">ตรวจตอนนี้</button>
+      <button id="claimAll" type="button" class="primary">รับทั้งหมด</button>
+    </div>
+  </header>
+
+  <div class="open-row">
+    <button id="openApp" type="button" class="dash">🖥️ เปิดแอป</button>
+    <button id="openTab" type="button" class="dash alt" title="เปิดแดชบอร์ดในแท็บ">ในแท็บ</button>
+  </div>
+  <p id="meta" class="meta"></p>
+  <p id="loginWarn" class="warn" hidden></p>
+
+  <div id="filters" class="filters"></div>
+  <ul id="games" class="games"></ul>
+  <p id="empty" class="empty" hidden>ยังไม่มีข้อมูล — กด “ตรวจตอนนี้”</p>
+
+  <footer>ตั้งค่าทั้งหมดอยู่ในแอป · ไม่ส่งข้อมูลของคุณไปที่ไหน · ไม่ข้าม captcha</footer>
+
+  <script src="popup.js"></script>
+</body>
+</html>

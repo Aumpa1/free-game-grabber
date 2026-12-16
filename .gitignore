@@ -5,3 +5,4 @@ dist/
 .web-ext-config.*
 node_modules/
 .amo-upload-uuid
+build/

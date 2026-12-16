@@ -1,11 +1,12 @@
 <#
 .SYNOPSIS
-  ปล่อยเวอร์ชันใหม่ของ Free Game Grabber: เพิ่มเลขเวอร์ชัน → ให้ Mozilla เซ็น → อัปโหลดขึ้น GitHub → อัปเดต updates.json
+  ปล่อยเวอร์ชันใหม่ของ Free Game Grabber: เพิ่มเลขเวอร์ชัน → ตรวจ+ทดสอบ+build → ให้ Mozilla เซ็น → อัปโหลดขึ้น GitHub → อัปเดต updates.json
   แล้ว Firefox/Zen ทุกเครื่องที่ติดตั้งไว้จะอัปเดตเองภายใน ~1 วัน (หรือกด "Check for Updates" ใน about:addons)
 
 .EXAMPLE
   pwsh -File .\release.ps1                 # 1.4.0 → 1.4.1
   pwsh -File .\release.ps1 -Bump minor     # 1.4.1 → 1.5.0
+  pwsh -File .\release.ps1 -Bump major     # 1.4.2 → 2.0.0
   pwsh -File .\release.ps1 -Notes "แก้ปุ่มรับเกม GOG"
 
 .NOTES
@@ -25,7 +26,7 @@ $env:TZ = 'UTC'   # เวลาใน commit เป็น UTC — ไม่เ�
 
 $Repo         = 'Aumpa1/free-game-grabber'
 $AddonId      = 'free-game-grabber@local.addon'
-$ManifestPath = Join-Path $PSScriptRoot 'extension\manifest.json'
+$ManifestPath = Join-Path $PSScriptRoot 'src\manifest.json'
 $UpdatesPath  = Join-Path $PSScriptRoot 'updates.json'
 $DistDir      = Join-Path $PSScriptRoot 'dist'
 $Utf8         = [Text.UTF8Encoding]::new($false)
@@ -41,7 +42,7 @@ function Invoke-Checked([string]$what, [scriptblock]$cmd) {
 
 # ---------- 0. ตรวจเครื่องมือ ----------
 Step 'ตรวจเครื่องมือ'
-foreach ($cmd in 'git', 'gh', 'npx') {
+foreach ($cmd in 'git', 'gh', 'npm', 'npx') {
   if (-not (Get-Command $cmd -ErrorAction SilentlyContinue)) { throw "ไม่พบคำสั่ง $cmd — ติดตั้งก่อนแล้วเปิด terminal ใหม่" }
 }
 gh auth status *> $null
@@ -98,16 +99,31 @@ $newManifest = $originalManifest.Remove($m.Index, $m.Length).Insert($m.Index, "`
 [IO.File]::WriteAllText($ManifestPath, $newManifest, $Utf8)
 Done "$oldVersion → $Version"
 
-# ---------- 3. ให้ Mozilla เซ็น ----------
-Step 'ส่งให้ Mozilla เซ็น (อาจใช้เวลาหลายนาที)'
 New-Item -ItemType Directory -Force $DistDir | Out-Null
-$env:WEB_EXT_API_KEY = $apiKey
-$env:WEB_EXT_API_SECRET = $apiSecret
+$SourceZip = Join-Path $DistDir "source-$Version.zip"
 try {
+  # ---------- 3. ตรวจชนิดข้อมูล + ทดสอบ + build ----------
+  Step 'ตรวจโค้ด ทดสอบ และ build'
+  Invoke-Checked 'npm ci' { npm ci --no-audit --no-fund --loglevel=error }
+  Invoke-Checked 'ตรวจโค้ด/ทดสอบ' { npm run --silent check }
+  Invoke-Checked 'build' { npm run --silent build }
+  Done 'ผ่านทุกข้อ → build\'
+
+  # โค้ดที่ส่งเซ็นผ่านการ build — Mozilla ขอซอร์สต้นฉบับไว้ตรวจ (เฉพาะไฟล์ที่อยู่ใน git เท่านั้น)
+  Invoke-Checked 'git add' { git add -A }
+  $tree = git write-tree
+  Invoke-Checked 'สร้าง zip ซอร์สโค้ด' { git archive --format zip -o $SourceZip $tree }
+  Done "ซอร์สโค้ด: dist\source-$Version.zip"
+
+  # ---------- 4. ให้ Mozilla เซ็น ----------
+  Step 'ส่งให้ Mozilla เซ็น (อาจใช้เวลาหลายนาที)'
+  $env:WEB_EXT_API_KEY = $apiKey
+  $env:WEB_EXT_API_SECRET = $apiSecret
   npx --yes web-ext@10 sign `
-    --source-dir extension `
+    --source-dir build `
     --artifacts-dir dist `
     --channel unlisted `
+    --upload-source-code $SourceZip `
     --approval-timeout 1800000
   if ($LASTEXITCODE) { throw "web-ext sign ล้มเหลว (exit $LASTEXITCODE)" }
 } catch {
@@ -125,7 +141,7 @@ if ($signed.FullName -ne $Xpi) { Move-Item -Force $signed.FullName $Xpi }
 $Hash = (Get-FileHash $Xpi -Algorithm SHA256).Hash.ToLowerInvariant()
 Done "เซ็นแล้ว: dist\$AssetName"
 
-# ---------- 4. commit + สร้าง GitHub Release ----------
+# ---------- 5. commit + สร้าง GitHub Release ----------
 Step 'อัปโหลดขึ้น GitHub'
 Invoke-Checked 'git add' { git add -A }
 Invoke-Checked 'git commit' { git commit --quiet -m "Release v$Version" }
@@ -135,7 +151,7 @@ $head = git rev-parse HEAD
 Invoke-Checked 'สร้าง GitHub Release' { gh release create "v$Version" $Xpi --repo $Repo --target $head --title "v$Version" --notes $Notes }
 Done "Release v$Version"
 
-# ---------- 5. อัปเดต updates.json (Firefox อ่านไฟล์นี้เพื่อหาอัปเดต) ----------
+# ---------- 6. อัปเดต updates.json (Firefox อ่านไฟล์นี้เพื่อหาอัปเดต) ----------
 Step 'อัปเดต updates.json'
 $updates = Get-Content $UpdatesPath -Raw | ConvertFrom-Json -AsHashtable
 $list = [System.Collections.Generic.List[object]]::new()
